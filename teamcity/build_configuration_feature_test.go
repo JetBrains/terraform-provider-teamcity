@@ -118,3 +118,59 @@ func TestAccBuildConfigurationFeature_emptyPropertiesNoDrift(t *testing.T) {
 		},
 	})
 }
+
+// Regression test: TeamCity never returns the value of a `secure:*` property, so the
+// provider must keep the configured value in state. Previously Create/Read wrote the
+// blank value TeamCity returned, failing with "Provider produced inconsistent result
+// after apply" (planned "%TOKEN%", now "") and tainting the resource.
+func TestAccBuildConfigurationFeature_securePropertyKeptInState(t *testing.T) {
+	projectName := "TestProjectFeatureSecure"
+	buildConfName := "TestBuildConfFeatureSecure"
+
+	cfg := func(token string) string {
+		return providerConfig + fmt.Sprintf(`
+            resource "teamcity_project" "test" {
+                name = "%s"
+            }
+            resource "teamcity_build_configuration" "test" {
+                name       = "%s"
+                project_id = teamcity_project.test.id
+            }
+            resource "teamcity_build_configuration_feature" "github_status" {
+                build_configuration_id = teamcity_build_configuration.test.id
+                type                   = "commit-status-publisher"
+                properties = {
+                    "publisherId"                = "githubStatusPublisher"
+                    "github_authentication_type" = "token"
+                    "github_host"                = "https://api.github.com"
+                    "secure:github_access_token" = "%s"
+                }
+            }
+        `, projectName, buildConfName, token)
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: cfg("%OPENTABLE-DEVOPS-PAT%"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("teamcity_build_configuration_feature.github_status", "properties.secure:github_access_token", "%OPENTABLE-DEVOPS-PAT%"),
+					resource.TestCheckResourceAttr("teamcity_build_configuration_feature.github_status", "properties.github_host", "https://api.github.com"),
+				),
+			},
+			{
+				Config: cfg("%OPENTABLE-DEVOPS-PAT%"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+			{
+				Config: cfg("%ANOTHER-PAT%"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("teamcity_build_configuration_feature.github_status", "properties.secure:github_access_token", "%ANOTHER-PAT%"),
+				),
+			},
+		},
+	})
+}
