@@ -59,7 +59,8 @@ func (r *bcFeatureResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Optional:    true,
 				Computed:    true,
 				ElementType: types.StringType,
-				Description: "Properties for the build feature.",
+				Description: "Properties for the build feature." +
+					" Properties whose name starts with `secure:` are write-only: TeamCity never returns their value, so the provider keeps the value from your configuration in state.",
 			},
 		},
 	}
