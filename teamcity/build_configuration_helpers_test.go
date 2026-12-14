@@ -42,26 +42,37 @@ func mergeToStrings(t *testing.T, actual *models.Properties, current types.Map) 
 }
 
 func TestMergePropertiesFromServer_keepsSecureValueTeamCityBlanks(t *testing.T) {
-	plan := stringMap(t, map[string]string{"secure:github_access_token": "%PAT%", "guthub_repo": "repo"})
-	got := mergeToStrings(t, serverProps(map[string]string{"secure:github_access_token": "", "guthub_repo": "repo"}), plan)
-	if got["secure:github_access_token"] != "%PAT%" || got["guthub_repo"] != "repo" {
+	plan := stringMap(t, map[string]string{"secure:github_access_token": "%PAT%", "github_repo": "repo"})
+	got := mergeToStrings(t, serverProps(map[string]string{"secure:github_access_token": "", "github_repo": "repo"}), plan)
+	if got["secure:github_access_token"] != "%PAT%" || got["github_repo"] != "repo" {
 		t.Fatalf("secure value was not preserved: %v", got)
 	}
 }
 
-func TestMergePropertiesFromServer_keepsSecureValueTeamCityOmits(t *testing.T) {
-	plan := stringMap(t, map[string]string{"secure:github_access_token": "%PAT%", "guthub_repo": "repo"})
-	got := mergeToStrings(t, serverProps(map[string]string{"guthub_repo": "repo"}), plan)
-	if got["secure:github_access_token"] != "%PAT%" {
-		t.Fatalf("omitted secure value was not preserved: %v", got)
+func TestMergePropertiesFromServer_dropsSecureValueWhenOmittedByServer(t *testing.T) {
+	state := stringMap(t, map[string]string{"secure:github_access_token": "%PAT%", "github_repo": "repo"})
+	got := mergeToStrings(t, serverProps(map[string]string{"github_repo": "repo"}), state)
+	if _, exists := got["secure:github_access_token"]; exists {
+		t.Fatalf("omitted secure property should not be re-injected (masks out-of-band removal): %v", got)
+	}
+	if got["github_repo"] != "repo" {
+		t.Fatalf("ordinary property should be kept: %v", got)
 	}
 }
 
-func TestMergePropertiesFromServer_keepsSecureValueWhenOnlySecurePropertiesExist(t *testing.T) {
+func TestMergePropertiesFromServer_keepsOnlySecurePropertyWhenServerBlanksIt(t *testing.T) {
 	plan := stringMap(t, map[string]string{"secure:token": "%PAT%"})
-	got := mergeToStrings(t, nil, plan)
+	got := mergeToStrings(t, serverProps(map[string]string{"secure:token": ""}), plan)
 	if len(got) != 1 || got["secure:token"] != "%PAT%" {
 		t.Fatalf("secure value was not preserved: %v", got)
+	}
+}
+
+func TestMergePropertiesFromServer_dropsOnlySecurePropertyWhenServerReturnsNil(t *testing.T) {
+	state := stringMap(t, map[string]string{"secure:token": "%PAT%"})
+	got := mergeToStrings(t, nil, state)
+	if len(got) != 0 {
+		t.Fatalf("expected empty map when server returns no properties, got: %v", got)
 	}
 }
 
@@ -84,6 +95,9 @@ func TestMergePropertiesFromServer_emptyShapeIsUnchanged(t *testing.T) {
 	var diags diag.Diagnostics
 	if m := mergePropertiesFromServer(nil, types.MapNull(types.StringType), &diags); !m.IsNull() {
 		t.Fatal("null current should stay null")
+	}
+	if m := mergePropertiesFromServer(nil, types.MapUnknown(types.StringType), &diags); !m.IsNull() {
+		t.Fatal("unknown current should become null when server returns no properties")
 	}
 	if m := mergePropertiesFromServer(nil, stringMap(t, map[string]string{}), &diags); m.IsNull() || len(m.Elements()) != 0 {
 		t.Fatal("empty current should stay empty")

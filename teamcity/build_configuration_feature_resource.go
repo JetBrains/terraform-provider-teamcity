@@ -60,7 +60,7 @@ func (r *bcFeatureResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Computed:    true,
 				ElementType: types.StringType,
 				Description: "Properties for the build feature." +
-					" Properties whose name starts with `secure:` are write-only: TeamCity never returns their value, so the provider keeps the value from your configuration in state.",
+					" Properties whose name starts with `secure:` are write-only: TeamCity returns the key without a value, so the provider keeps the configured value in state (pass secrets via variables marked `sensitive = true` and re-specify them after import).",
 			},
 		},
 	}
@@ -90,7 +90,7 @@ func (r *bcFeatureResource) Create(ctx context.Context, req resource.CreateReque
 		feature.ID = plan.ID.ValueString()
 	}
 
-	if !plan.Properties.IsNull() {
+	if !plan.Properties.IsNull() && !plan.Properties.IsUnknown() {
 		propsMap := make(map[string]string)
 		diags = plan.Properties.ElementsAs(ctx, &propsMap, false)
 		resp.Diagnostics.Append(diags...)
@@ -176,7 +176,7 @@ func (r *bcFeatureResource) Update(ctx context.Context, req resource.UpdateReque
 		Type: plan.Type.ValueString(),
 	}
 
-	if !plan.Properties.IsNull() {
+	if !plan.Properties.IsNull() && !plan.Properties.IsUnknown() {
 		propsMap := make(map[string]string)
 		diags = plan.Properties.ElementsAs(ctx, &propsMap, false)
 		resp.Diagnostics.Append(diags...)

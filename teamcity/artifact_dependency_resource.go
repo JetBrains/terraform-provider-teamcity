@@ -95,7 +95,7 @@ func (r *artifactDependencyResource) Create(ctx context.Context, req resource.Cr
 		},
 	}
 
-	if !plan.Properties.IsNull() {
+	if !plan.Properties.IsNull() && !plan.Properties.IsUnknown() {
 		propsMap := make(map[string]string)
 		diags = plan.Properties.ElementsAs(ctx, &propsMap, false)
 		resp.Diagnostics.Append(diags...)
@@ -193,7 +193,7 @@ func (r *artifactDependencyResource) Update(ctx context.Context, req resource.Up
 		},
 	}
 
-	if !plan.Properties.IsNull() {
+	if !plan.Properties.IsNull() && !plan.Properties.IsUnknown() {
 		propsMap := make(map[string]string)
 		diags = plan.Properties.ElementsAs(ctx, &propsMap, false)
 		resp.Diagnostics.Append(diags...)
