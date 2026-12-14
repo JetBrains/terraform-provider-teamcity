@@ -7,8 +7,8 @@ services:
       - "./testdata/plugins:/data/teamcity_server/datadir/plugins"
     environment:
       - TEAMCITY_CONFIGURATION_PATH=/testdata/teamcity.properties
-    ports:
-      - "8111:8111"
+    expose:
+      - "8111"
     healthcheck:
       test: "curl -f http://localhost:8111/healthCheck/ready"
       timeout: 5s
