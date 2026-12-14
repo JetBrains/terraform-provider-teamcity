@@ -35,7 +35,7 @@ resource "teamcity_build_configuration_step" "test" {
 ### Optional
 
 - **name** (String) Name of the build step.
-- **properties** (Map of String) Properties for the build runner. Properties whose name starts with `secure:` are write-only: TeamCity never returns their value, so the provider keeps the value from your configuration in state. These correspond to the settings available for the specific runner in the TeamCity UI.
+- **properties** (Map of String) Properties for the build runner. Properties whose name starts with `secure:` are write-only: TeamCity returns the key without a value, so the provider keeps the configured value in state (pass secrets via variables marked `sensitive = true` and re-specify them after import). These correspond to the settings available for the specific runner in the TeamCity UI.
 
 ### Computed
 

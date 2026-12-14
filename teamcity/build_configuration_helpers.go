@@ -18,41 +18,33 @@ import (
 // plan diff (null != empty in Terraform's diff engine). Conversely, if the user
 // omitted `properties` entirely the prior state is null and we keep it that way.
 //
-// Secure properties ("secure:*") are never returned by TeamCity, so the value already in
-// current (the plan or prior state) is kept for them.
+// Secure properties ("secure:*") are write-only in TeamCity: when present on the
+// server, TeamCity returns the property name with an empty value. When that happens,
+// the value already in current (the plan or prior state) is kept so Terraform does not
+// fail with inconsistent-result errors or perpetual drift. If TeamCity omits the key
+// altogether (for example after out-of-band removal), it is not re-injected, so
+// Terraform detects the drift.
 //
 // Used by build_configuration_feature, _step, and _trigger resources, which all
 // expose a generic Optional+Computed `properties` map attribute.
 func mergePropertiesFromServer(actual *models.Properties, current types.Map, diags *diag.Diagnostics) types.Map {
-	// TeamCity never returns the value of a secure property (the name starts with
-	// "secure:"): it comes back empty or not at all. Taking that at face value makes
-	// Terraform fail every create/update with "Provider produced inconsistent result
-	// after apply" (planned "%TOKEN%", now ""). Keep the value we already hold for
-	// those properties; TeamCity cannot tell us a different one.
-	preserved := preservedSecureProperties(current)
-
 	if actual == nil || len(actual.Property) == 0 {
-		if len(preserved) > 0 {
-			props, d := types.MapValue(types.StringType, preserved)
-			diags.Append(d...)
-			if !d.HasError() {
-				return props
-			}
-		}
 		if current.IsNull() || current.IsUnknown() {
 			return types.MapNull(types.StringType)
 		}
 		return types.MapValueMust(types.StringType, map[string]attr.Value{})
 	}
 
+	preserved := preservedSecureProperties(current)
 	propsMap := make(map[string]attr.Value, len(actual.Property))
 	for _, p := range actual.Property {
-		propsMap[p.Name] = types.StringValue(p.Value)
-	}
-	for name, value := range preserved {
-		if server, ok := propsMap[name]; !ok || server.(types.String).ValueString() == "" {
-			propsMap[name] = value
+		if secureProperty(p.Name) && p.Value == "" {
+			if prior, ok := preserved[p.Name]; ok {
+				propsMap[p.Name] = prior
+				continue
+			}
 		}
+		propsMap[p.Name] = types.StringValue(p.Value)
 	}
 	props, d := types.MapValue(types.StringType, propsMap)
 	diags.Append(d...)
