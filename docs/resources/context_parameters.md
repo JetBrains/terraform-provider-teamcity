@@ -3,19 +3,19 @@
 page_title: "teamcity_context_parameters Resource - terraform-provider-teamcity"
 subcategory: ""
 description: |-
-  With context parameters, it is possible to maintain a single Kotlin DSL code and use it in different projects on the same TeamCity server. Each of these projects can have own values of context parameters. More details here https://www.jetbrains.com/help/teamcity/kotlin-dsl.html#Use+Context+Parameters+in+DSL)
+  With context parameters, it is possible to maintain a single Kotlin DSL code and use it in different projects on the same TeamCity server. Each of these projects can have own values of context parameters. Versioned settings must be enabled on the target project before setting context parameters. More details here https://www.jetbrains.com/help/teamcity/kotlin-dsl.html#Use+Context+Parameters+in+DSL
 ---
 
 # teamcity_context_parameters (Resource)
 
-With context parameters, it is possible to maintain a single Kotlin DSL code and use it in different projects on the same TeamCity server. Each of these projects can have own values of context parameters. More details [here](https://www.jetbrains.com/help/teamcity/kotlin-dsl.html#Use+Context+Parameters+in+DSL))
+With context parameters, it is possible to maintain a single Kotlin DSL code and use it in different projects on the same TeamCity server. Each of these projects can have own values of context parameters. Versioned settings must be enabled on the target project before setting context parameters. More details [here](https://www.jetbrains.com/help/teamcity/kotlin-dsl.html#Use+Context+Parameters+in+DSL)
 
 ## Example Usage
 
 ```terraform
 resource "teamcity_context_parameters" "project1" {
-  project_id = "Project1"
-  params     = {
+  project_id = teamcity_versioned_settings.project1.project_id
+  params = {
     a = "1"
     b = "user"
   }
@@ -26,8 +26,8 @@ resource "teamcity_context_parameters" "project1" {
 
 ### Required
 
-- `project_id` (String) Project ID
-- `params` (Map of String)
+- `params` (Map of String) Map of context parameter names to values.
+- `project_id` (String) Project ID. Versioned settings must be enabled on this project before setting context parameters.
 
 ## Import
 

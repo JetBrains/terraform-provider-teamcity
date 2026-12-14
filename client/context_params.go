@@ -3,8 +3,9 @@ package client
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"net/http"
+	"sort"
 	"terraform-provider-teamcity/models"
 )
 
@@ -13,12 +14,19 @@ type ContextParams struct {
 }
 
 func (c *Client) SetContextParams(project string, params map[string]string) (map[string]string, error) {
-	body := ContextParams{}
-	body.Params = make([]models.Property, 0)
-	for k, v := range params {
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	body := ContextParams{
+		Params: make([]models.Property, 0, len(keys)),
+	}
+	for _, k := range keys {
 		body.Params = append(body.Params, models.Property{
 			Name:  k,
-			Value: v,
+			Value: params[k],
 		})
 	}
 	rb, err := json.Marshal(body)
@@ -26,27 +34,13 @@ func (c *Client) SetContextParams(project string, params map[string]string) (map
 		return nil, err
 	}
 
-	req, err := http.NewRequest(
-		"PUT",
-		fmt.Sprintf("%s/projects/id:%s/versionedSettings/contextParameters", c.RestURL, project),
-		bytes.NewReader(rb),
-	)
-	if err != nil {
+	var actual ContextParams
+	endpoint := fmt.Sprintf("/projects/id:%s/versionedSettings/contextParameters", project)
+	if err := c.PutRequest(endpoint, bytes.NewReader(rb), &actual); err != nil {
 		return nil, err
 	}
 
-	resp, err := c.doRequest(req)
-	if err != nil {
-		return nil, err
-	}
-
-	actual := ContextParams{}
-	err = json.Unmarshal(resp, &actual)
-	if err != nil {
-		return nil, err
-	}
-
-	m := make(map[string]string)
+	m := make(map[string]string, len(actual.Params))
 	for _, param := range actual.Params {
 		m[param.Name] = param.Value
 	}
@@ -55,27 +49,17 @@ func (c *Client) SetContextParams(project string, params map[string]string) (map
 }
 
 func (c *Client) GetContextParams(project string) (map[string]string, error) {
-	req, err := http.NewRequest(
-		"GET",
-		fmt.Sprintf("%s/projects/id:%s/versionedSettings/contextParameters", c.RestURL, project),
-		nil,
-	)
+	var actual ContextParams
+	endpoint := fmt.Sprintf("/projects/id:%s/versionedSettings/contextParameters", project)
+	err := c.GetRequest(endpoint, "", &actual)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := c.doRequest(req)
-	if err != nil {
-		return nil, err
-	}
-
-	actual := ContextParams{}
-	err = json.Unmarshal(resp, &actual)
-	if err != nil {
-		return nil, err
-	}
-
-	m := make(map[string]string)
+	m := make(map[string]string, len(actual.Params))
 	for _, param := range actual.Params {
 		m[param.Name] = param.Value
 	}
