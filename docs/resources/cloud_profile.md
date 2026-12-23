@@ -18,7 +18,7 @@ TeamCity treats `secure:*` properties as write-only: their names can be returned
 
 This resource is validated for TeamCity's `amazon` cloud provider. The provider-specific keys in the example are TeamCity AWS cloud-profile and cloud-image properties; select the values appropriate for the target TeamCity version and AWS account.
 
-The resource creates one `CloudProfile` Project Feature and one Project Feature per `image` block. TeamCity assigns all feature IDs. Each image is linked to the generated profile ID automatically, so do not configure `profileId` yourself.
+The resource creates one `CloudProfile` Project Feature and one Project Feature per `image` block. TeamCity assigns all feature IDs. The provider sets `profileId` automatically on each image. Omit it from `image.properties`.
 
 Image names are the stable keys used to reconcile nested image blocks and must be unique within a profile. Renaming an image creates a new TeamCity image feature and removes the old one. Changing `project_id` replaces the complete resource.
 
@@ -61,6 +61,22 @@ resource "teamcity_cloud_profile" "aws" {
   }
 }
 ```
+
+### Amazon profile missing from Cloud Profiles on TeamCity 2026.2
+
+On TeamCity 2026.2 (build 238924) with provider v0.0.96 and OpenTofu, an `amazon` profile was absent from both the Cloud Profiles tab and `GET /app/rest/cloud/profiles` after a successful apply. Setting both properties below on the profile and applying again made it appear in the REST list.
+
+If the profile is missing after the first apply, use `tofu state show teamcity_cloud_profile.aws` (for the example above) to find the resource's top-level `id`. Add both entries to the existing profile `properties` map, replacing `amazon-99` with that ID in both places.
+
+```terraform
+properties = {
+  # Keep the existing profile properties here.
+  "profileId"               = "amazon-99"
+  "system.cloud.profile_id" = "amazon-99"
+}
+```
+
+Leave the `image` block unchanged, run `tofu apply` again, and check `GET /app/rest/cloud/profiles` for the assigned ID. If TeamCity assigns a new ID after replacement, update both properties to match it.
 
 ## Import
 
