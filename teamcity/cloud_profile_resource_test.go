@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -145,6 +146,7 @@ resource "teamcity_cloud_profile" "test" {
   properties = {
     "secure:access-id" = %q
     "region"           = "eu-west-1"
+    "profileId"        = "example-profile"
   }
 
   image {
@@ -167,6 +169,8 @@ func TestAccCloudProfileResourceLifecycle(t *testing.T) {
 	t.Setenv("TF_CLI_CONFIG_FILE", "")
 
 	initialConfig := cloudProfileConfig("AWS EC2 Profile", "initial-access-key", "ami-0123456789abcdef0")
+	invalidImageConfig := strings.Replace(initialConfig, `"source-id"`, `"profileId" = "example-profile"
+      "source-id"`, 1)
 	updatedConfig := cloudProfileConfig("Renamed AWS EC2 Profile", "updated-access-key", "ami-0fedcba9876543210")
 	emptyPropertiesConfig := providerConfig + `
 resource "teamcity_cloud_profile" "test" {
@@ -197,10 +201,17 @@ resource "teamcity_cloud_profile" "test" {
 				Config: initialConfig,
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("teamcity_cloud_profile.test", "id", "amazon-42"),
+					resource.TestCheckResourceAttr("teamcity_cloud_profile.test", "properties.profileId", "example-profile"),
+					resource.TestCheckResourceAttr("teamcity_cloud_profile.test", "image.0.properties.source-id", "tcci-5370"),
 					resource.TestCheckResourceAttr("teamcity_cloud_profile.test", "properties.secure:access-id", "initial-access-key"),
 					resource.TestCheckResourceAttr("teamcity_cloud_profile.test", "image.0.id", "PROJECT_EXT_1"),
 					resource.TestCheckResourceAttr("teamcity_cloud_profile.test", "image.0.agent_pool_id", "1"),
 				),
+			},
+			{
+				Config:      invalidImageConfig,
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile("Reserved image property profileId"),
 			},
 			{
 				Config:           initialConfig,
