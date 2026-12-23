@@ -33,8 +33,9 @@ resource "teamcity_group" "developers" {
   ]
 }
 
-resource "teamcity_group" "developers" {
-  name  = "Project Developers"
+resource "teamcity_group" "project_admins" {
+  name          = "Project Administrators"
+  description   = "Developers who administer Project1."
   parent_groups = [teamcity_group.developers.id]
   roles = [
     {
@@ -53,6 +54,7 @@ resource "teamcity_group" "developers" {
 
 ### Optional
 
+- `description` (String) The description for the group. Changing this forces a new resource to be created.
 - `key` (String) The unique identifier for the group. If it is not specified, will be automatically generated based on the group name
 - `parent_groups` (Set of String)
 - `roles` (Attributes Set) (see [below for nested schema](#nestedatt--roles))
