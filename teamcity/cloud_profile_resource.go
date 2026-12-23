@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"terraform-provider-teamcity/client"
 	"terraform-provider-teamcity/models"
@@ -24,6 +25,22 @@ var (
 
 type cloudProfileResource struct {
 	client *client.Client
+}
+
+type cloudImagePropertiesValidator struct{}
+
+func (cloudImagePropertiesValidator) Description(context.Context) string {
+	return "Remove profileId from image properties. The provider links each image to the generated profile ID automatically."
+}
+
+func (v cloudImagePropertiesValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v cloudImagePropertiesValidator) ValidateMap(ctx context.Context, req validator.MapRequest, resp *validator.MapResponse) {
+	if _, configured := req.ConfigValue.Elements()["profileId"]; configured {
+		resp.Diagnostics.AddAttributeError(req.Path, "Reserved image property profileId", v.Description(ctx))
+	}
 }
 
 func NewCloudProfileResource() resource.Resource {
@@ -89,6 +106,7 @@ func (r *cloudProfileResource) Schema(_ context.Context, _ resource.SchemaReques
 							Computed:    true,
 							Sensitive:   true,
 							ElementType: types.StringType,
+							Validators:  []validator.Map{cloudImagePropertiesValidator{}},
 							Description: "Image-specific provider properties. The complete map is sensitive because it can contain secure values.",
 						},
 						"agent_pool_id": schema.Int64Attribute{
