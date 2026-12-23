@@ -2,14 +2,20 @@ package teamcity
 
 import (
 	"context"
+	"fmt"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"terraform-provider-teamcity/client"
 )
@@ -211,12 +217,17 @@ func (r *roleResource) Create(ctx context.Context, req resource.CreateRequest, r
 		return
 	}
 
-	newState := r.readState(actual)
-	diags = resp.State.Set(ctx, newState)
-	resp.Diagnostics.Append(diags...)
+	if actual.Id == nil || strings.TrimSpace(*actual.Id) == "" {
+		resp.Diagnostics.AddError("Error creating role", "TeamCity returned no role ID for "+val)
+		return
+	}
+	// Keep the created role manageable even if the first refresh fails.
+	plan.Id = types.StringValue(*actual.Id)
+	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	r.refresh(ctx, plan, &resp.State, &resp.Diagnostics, false)
 }
 
 func (r *roleResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -227,21 +238,7 @@ func (r *roleResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		return
 	}
 
-	actual, err := r.client.GetRole(state.Id.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error Reading role",
-			"Could not read role settings: "+err.Error(),
-		)
-		return
-	}
-
-	newState := r.readState(actual)
-	diags = resp.State.Set(ctx, newState)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	r.refresh(ctx, state, &resp.State, &resp.Diagnostics, true)
 }
 
 func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -259,8 +256,6 @@ func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		return
 	}
 
-	var newState roleResourceModel
-
 	var stateIncluded []types.String
 	oldState.Included.ElementsAs(ctx, &stateIncluded, false)
 	var planIncluded []types.String
@@ -269,7 +264,7 @@ func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	// items present in old state but missing in a plan -> remove
 	for _, i := range stateIncluded {
 		if !contains(planIncluded, i) {
-			actual, err := r.client.RemoveIncludedRole(plan.Id.ValueString(), i.ValueString())
+			_, err := r.client.RemoveIncludedRole(plan.Id.ValueString(), i.ValueString())
 			if err != nil {
 				resp.Diagnostics.AddError(
 					"Error removing included role",
@@ -277,14 +272,13 @@ func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 				)
 				return
 			}
-			newState = r.readState(actual)
 		}
 	}
 
 	// items missing in old state but present in a plan -> add
 	for _, i := range planIncluded {
 		if !contains(stateIncluded, i) {
-			actual, err := r.client.AddIncludedRole(plan.Id.ValueString(), i.ValueString())
+			_, err := r.client.AddIncludedRole(plan.Id.ValueString(), i.ValueString())
 			if err != nil {
 				resp.Diagnostics.AddError(
 					"Error adding included role",
@@ -292,7 +286,6 @@ func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 				)
 				return
 			}
-			newState = r.readState(actual)
 		}
 	}
 
@@ -304,7 +297,7 @@ func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	// items present in old state but missing in a plan -> remove
 	for _, i := range statePerms {
 		if !contains(planPerms, i) {
-			actual, err := r.client.RemovePermission(plan.Id.ValueString(), i.ValueString())
+			_, err := r.client.RemovePermission(plan.Id.ValueString(), i.ValueString())
 			if err != nil {
 				resp.Diagnostics.AddError(
 					"Error removing permission",
@@ -312,14 +305,13 @@ func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 				)
 				return
 			}
-			newState = r.readState(actual)
 		}
 	}
 
 	// items missing in old state but present in a plan -> add
 	for _, i := range planPerms {
 		if !contains(statePerms, i) {
-			actual, err := r.client.AddPermission(plan.Id.ValueString(), i.ValueString())
+			_, err := r.client.AddPermission(plan.Id.ValueString(), i.ValueString())
 			if err != nil {
 				resp.Diagnostics.AddError(
 					"Error adding permission",
@@ -327,15 +319,10 @@ func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 				)
 				return
 			}
-			newState = r.readState(actual)
 		}
 	}
 
-	diags = resp.State.Set(ctx, newState)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	r.refresh(ctx, plan, &resp.State, &resp.Diagnostics, false)
 }
 
 func contains(items []types.String, item types.String) bool {
@@ -347,28 +334,82 @@ func contains(items []types.String, item types.String) bool {
 	return false
 }
 
-func (r *roleResource) readState(actual client.Role) roleResourceModel {
-	var newState roleResourceModel
-	newState.Name = types.StringValue(*actual.Name)
-	newState.Id = types.StringValue(*actual.Id)
-
-	newState.Included = types.SetNull(types.StringType)
-	for _, i := range actual.Included.Role {
-		newState.Included, _ = types.SetValue(
-			types.StringType,
-			append(newState.Included.Elements(), types.StringValue(*i.Id)),
-		)
+// Mutation responses can be partial. Only a refresh during Read may forget a missing role.
+func (r *roleResource) refresh(ctx context.Context, model roleResourceModel, state *tfsdk.State, diags *diag.Diagnostics, reading bool) {
+	id := model.Id.ValueString()
+	if strings.TrimSpace(id) == "" {
+		diags.AddError("Error reading role", "Cannot read a role without an ID")
+		return
+	}
+	actual, err := r.client.GetRole(id)
+	if err != nil {
+		diags.AddError("Error reading role", fmt.Sprintf("Could not read role %q: %s", id, err))
+		return
+	}
+	if actual == nil {
+		if reading {
+			state.RemoveResource(ctx)
+		} else {
+			diags.AddError("Error reading role", fmt.Sprintf("Role %q was not found after saving it", id))
+		}
+		return
+	}
+	if actual.Id == nil || *actual.Id != id || actual.Name == nil || strings.TrimSpace(*actual.Name) == "" {
+		diags.AddError("Invalid role response", fmt.Sprintf("Expected role ID %q and a non-empty name from TeamCity", id))
+		return
 	}
 
-	newState.Permissions = types.SetNull(types.StringType)
-	for _, i := range actual.Permissions.Permission {
-		newState.Permissions, _ = types.SetValue(
-			types.StringType,
-			append(newState.Permissions.Elements(), types.StringValue(i.Id)),
-		)
+	// An omitted list cannot confirm removal of previously known entries.
+	if len(model.Included.Elements()) > 0 && (actual.Included == nil || actual.Included.Role == nil) {
+		diags.AddError("Incomplete role response", "TeamCity omitted included roles for role "+id)
+		return
+	}
+	if len(model.Permissions.Elements()) > 0 && (actual.Permissions == nil || actual.Permissions.Permission == nil) {
+		diags.AddError("Incomplete role response", "TeamCity omitted permissions for role "+id)
+		return
 	}
 
-	return newState
+	var included, permissions []attr.Value
+	if actual.Included != nil {
+		for _, role := range actual.Included.Role {
+			if role.Id == nil || strings.TrimSpace(*role.Id) == "" {
+				diags.AddError("Invalid role response", "Missing included role ID for role "+id)
+				return
+			}
+			included = append(included, types.StringValue(*role.Id))
+		}
+	}
+	if actual.Permissions != nil {
+		for _, permission := range actual.Permissions.Permission {
+			if strings.TrimSpace(permission.Id) == "" {
+				diags.AddError("Invalid role response", "Missing permission ID for role "+id)
+				return
+			}
+			permissions = append(permissions, types.StringValue(permission.Id))
+		}
+	}
+
+	planned := model
+	model.Name = types.StringValue(*actual.Name)
+	model.Included = roleSet(included, model.Included, diags)
+	model.Permissions = roleSet(permissions, model.Permissions, diags)
+	if diags.HasError() {
+		return
+	}
+	if !reading && (!model.Name.Equal(planned.Name) || !model.Included.Equal(planned.Included) || !model.Permissions.Equal(planned.Permissions)) {
+		diags.AddError("Unexpected role response", "TeamCity returned different settings than requested for role "+id)
+		return
+	}
+	diags.Append(state.Set(ctx, model)...)
+}
+
+func roleSet(values []attr.Value, prior types.Set, diags *diag.Diagnostics) types.Set {
+	if len(values) == 0 && prior.IsNull() {
+		return types.SetNull(types.StringType)
+	}
+	result, d := types.SetValue(types.StringType, values)
+	diags.Append(d...)
+	return result
 }
 
 func (r *roleResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -62,3 +62,29 @@ resource "teamcity_role" "test" {
 		},
 	})
 }
+
+func TestAccRole_createWithPermissions(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: providerConfig + `
+resource "teamcity_role" "runner" {
+  name        = "Test Runner"
+  permissions = ["view_project", "run_build", "view_build_runtime_data"]
+}
+resource "teamcity_role" "viewer" {
+  name        = "Test Viewer"
+  included    = ["PROJECT_VIEWER"]
+  permissions = ["run_build"]
+}
+`,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("teamcity_role.runner", "permissions.#", "3"),
+					resource.TestCheckTypeSetElemAttr("teamcity_role.viewer", "included.*", "PROJECT_VIEWER"),
+					resource.TestCheckTypeSetElemAttr("teamcity_role.viewer", "permissions.*", "run_build"),
+				),
+			},
+		},
+	})
+}

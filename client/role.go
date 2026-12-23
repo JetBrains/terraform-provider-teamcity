@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 )
@@ -32,43 +33,23 @@ func (c *Client) NewRole(role Role) (Role, error) {
 		return Role{}, err
 	}
 
-	req, err := http.NewRequest("POST", fmt.Sprintf("%s/roles", c.RestURL), bytes.NewReader(body))
-	if err != nil {
+	var actual Role
+	if err := c.PostRequest("/roles", bytes.NewReader(body), &actual); err != nil {
 		return Role{}, err
 	}
-
-	result, err := c.doRequest(req)
-	if err != nil {
-		return Role{}, err
-	}
-
-	actual := Role{}
-	err = json.Unmarshal(result, &actual)
-	if err != nil {
-		return Role{}, err
-	}
-
 	return actual, nil
 }
 
-func (c *Client) GetRole(id string) (Role, error) {
-	req, err := http.NewRequest("GET", fmt.Sprintf("%s/roles/id:%s", c.RestURL, id), nil)
-	if err != nil {
-		return Role{}, err
+func (c *Client) GetRole(id string) (*Role, error) {
+	var actual Role
+	err := c.GetRequest("/roles/id:"+id, "fields=id,name,included(role(id)),permissions(permission(id))", &actual)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
 	}
-
-	result, err := c.doRequest(req)
 	if err != nil {
-		return Role{}, err
+		return nil, err
 	}
-
-	actual := Role{}
-	err = json.Unmarshal(result, &actual)
-	if err != nil {
-		return Role{}, err
-	}
-
-	return actual, nil
+	return &actual, nil
 }
 
 func (c *Client) DeleteRole(id string) error {
@@ -92,7 +73,7 @@ func (c *Client) AddIncludedRole(roleId, includedId string) (Role, error) {
 	}
 
 	result, err := c.doRequest(req)
-	if err != nil {
+	if err != nil || len(result) == 0 {
 		return Role{}, err
 	}
 
@@ -112,7 +93,7 @@ func (c *Client) RemoveIncludedRole(roleId, includedId string) (Role, error) {
 	}
 
 	result, err := c.doRequest(req)
-	if err != nil {
+	if err != nil || len(result) == 0 {
 		return Role{}, err
 	}
 
@@ -132,7 +113,7 @@ func (c *Client) AddPermission(roleId, permId string) (Role, error) {
 	}
 
 	result, err := c.doRequest(req)
-	if err != nil {
+	if err != nil || len(result) == 0 {
 		return Role{}, err
 	}
 
@@ -152,7 +133,7 @@ func (c *Client) RemovePermission(roleId, permId string) (Role, error) {
 	}
 
 	result, err := c.doRequest(req)
-	if err != nil {
+	if err != nil || len(result) == 0 {
 		return Role{}, err
 	}
 
